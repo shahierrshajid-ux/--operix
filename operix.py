@@ -30,6 +30,53 @@ if brand_path.is_file():
 
 st.set_page_config(page_title="OPERIX | Business OS", page_icon=tab_icon, layout="wide", initial_sidebar_state="expanded")
 
+def sign_out():
+    if st.button("Log out", use_container_width=True):
+        st.session_state.clear()
+        st.logout()
+        st.stop()
+
+
+def require_login():
+    from time import time
+    try:
+        auth = st.secrets["auth"]
+        addresses = st.secrets["access"]["allowed_emails"]
+        if not isinstance(addresses, list):
+            raise ValueError
+        allowed = {a.strip().casefold() for a in addresses if isinstance(a, str) and "@" in a}
+        if not allowed or not all(auth.get(k) for k in ("client_id", "client_secret", "cookie_secret", "redirect_uri")):
+            raise ValueError
+        if auth.get("server_metadata_url") != "https://accounts.google.com/.well-known/openid-configuration":
+            raise ValueError
+    except (FileNotFoundError, KeyError, ValueError, TypeError, AttributeError):
+        st.title("OPERIX")
+        st.warning("Sign-in needs setup. Ask the workspace owner to check Streamlit Secrets.")
+        st.stop()
+
+    if not st.user.is_logged_in:
+        with st.columns([1, 2, 1])[1], st.container(border=True):
+            if brand_path.is_file():
+                st.image(str(brand_path), width=90)
+            st.title("Welcome to OPERIX")
+            st.write("Use your approved Google account to open the workspace.")
+            if st.button("Sign in with Google", type="primary", use_container_width=True):
+                st.login()
+        st.stop()
+
+    email = str(st.user.get("email", "")).strip().casefold()
+    expiry = st.user.get("exp", 0)
+    if (st.user.get("email_verified") is not True or email not in allowed
+            or not isinstance(expiry, (int, float)) or expiry <= time()):
+        st.error("Access denied or session expired. Log out and sign in with an approved account.")
+        sign_out()
+        st.stop()
+    return email
+
+
+account_email = require_login()
+
+
 @st.cache_resource
 def db():
     con = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -150,6 +197,8 @@ with st.sidebar:
             st.image(brand.convert('RGB'), use_container_width=True)
     else:
         st.title('OPERIX')
+    st.caption(account_email)
+    sign_out()
     page = st.radio('WORKSPACE', ['Overview','Employees','Clients','Sales','Tasks','Analytics & Reports','AI Assistant','Notifications','Settings'], label_visibility='visible')
     unread = con.execute('SELECT COUNT(*) n FROM notifications WHERE is_read=0').fetchone()['n']
     st.markdown('---')
@@ -554,7 +603,8 @@ elif page == 'Settings':
     if st.button('Export full database backup'):
         import shutil
         st.download_button('Download SQLite backup',DB_PATH.read_bytes(),'operix_backup.sqlite','application/octet-stream')
-    st.info('OPERIX is currently a single-workspace local application. Before public multi-user deployment, add user accounts, role permissions, secure secrets management and managed database hosting.')
+    st.info('All approved accounts share one workspace and have the same permissions.')
 
 st.markdown('---')
 st.caption('◈ OPERIX  •  Manage. Analyze. Grow.  •  Business Operating System')
+
