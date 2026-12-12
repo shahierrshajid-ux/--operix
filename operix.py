@@ -106,7 +106,27 @@ st.markdown(f'''<style>
 [data-baseweb="popover"] [role="listbox"] {
  background:var(--panel)!important;border-color:var(--edge);color:var(--ink)!important}
 .stApp :is(input,textarea,[role="tab"],[data-testid="stHeader"] button) {color:var(--ink)!important}
-.stApp :is(input,textarea)::placeholder {color:var(--muted)}
+/* Keep editable text legible even when Streamlit uses the opposite theme. */
+.stApp :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,[contenteditable="true"]) {
+ color:var(--ink)!important;
+ -webkit-text-fill-color:var(--ink)!important;
+ caret-color:var(--ink)!important;
+ background-color:var(--panel)!important;
+ font-weight:500;
+}
+.stApp :is(input,textarea)::placeholder {
+ color:var(--muted)!important;
+ -webkit-text-fill-color:var(--muted)!important;
+ opacity:1!important;
+}
+.stApp :is(input,textarea):is(:autofill,:-webkit-autofill) {
+ box-shadow:0 0 0 1000px var(--panel) inset!important;
+}
+.stApp :is(input,textarea)::selection {
+ background:#1756ad;color:white;-webkit-text-fill-color:white;
+}
+.stApp [data-baseweb="select"] [data-baseweb="tag"] {background:var(--panel);color:var(--ink)}
+.stApp [data-testid="stChatInput"] textarea {background-color:var(--panel)!important}
 [data-baseweb="popover"] [role="option"] {color:var(--ink);background:var(--panel)}
 [data-baseweb="popover"] [role="option"]:is(:hover,[aria-selected="true"]) {background:var(--edge)}
 .stApp [data-testid="stAlertContainer"] {background:var(--panel);color:var(--ink)}
