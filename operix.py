@@ -608,3 +608,4 @@ elif page == 'Settings':
 st.markdown('---')
 st.caption('◈ OPERIX  •  Manage. Analyze. Grow.  •  Business Operating System')
 
+st.stop()
