@@ -14,7 +14,21 @@ ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "operix.db"
 NAVY, RED = "#071A33", "#E5484D"
 
-st.set_page_config(page_title="OPERIX | Business OS", page_icon="◈", layout="wide", initial_sidebar_state="expanded")
+from PIL import Image, ImageDraw, UnidentifiedImageError
+
+brand_path = ROOT / 'operix-logo.webp'
+tab_icon = '◈'
+if brand_path.is_file():
+    # Isolate the head above the collar in the original 1254px artwork.
+    with Image.open(brand_path) as artwork:
+        if artwork.size == (1254, 1254):
+            icon = artwork.convert('RGB').crop((401, 192, 851, 642))
+            ImageDraw.Draw(icon).polygon([(0,370),(140,370),(154,390),(175,411),
+                (200,428),(226,435),(250,428),(275,411),(296,390),(310,370),
+                (450,370),(450,450),(0,450)], fill='#061634')
+            tab_icon = icon.resize((64,64), Image.Resampling.LANCZOS)
+
+st.set_page_config(page_title="OPERIX | Business OS", page_icon=tab_icon, layout="wide", initial_sidebar_state="expanded")
 
 @st.cache_resource
 def db():
@@ -75,7 +89,14 @@ html,body,[class*="css"]{font-family:Inter,sans-serif}.stApp{background:#f4f6fa;
 
 # Navigation
 with st.sidebar:
-    st.markdown('<div style="font-size:30px;font-weight:800;letter-spacing:1px">◈ OPERIX</div><div style="font-size:12px;opacity:.7;margin:0 0 25px">BUSINESS OPERATING SYSTEM</div>', unsafe_allow_html=True)
+    company_image = ROOT / 'company_logo.png'
+    if company_image.is_file():
+        st.image(str(company_image), use_container_width=True)
+    elif brand_path.is_file():
+        with Image.open(brand_path) as brand:
+            st.image(brand.convert('RGB'), use_container_width=True)
+    else:
+        st.title('OPERIX')
     page = st.radio('WORKSPACE', ['Overview','Employees','Clients','Sales','Tasks','Analytics & Reports','AI Assistant','Notifications','Settings'], label_visibility='visible')
     unread = con.execute('SELECT COUNT(*) n FROM notifications WHERE is_read=0').fetchone()['n']
     st.markdown('---')
@@ -453,12 +474,27 @@ elif page == 'Settings':
     heading('Workspace settings','Configure your company workspace and preferences.')
     with st.form('settings'):
         company=st.text_input('Company name',setting('company_name','My Company')); currency=st.selectbox('Currency',['INR (₹)','USD ($)','EUR (€)','GBP (£)'],index=['INR (₹)','USD ($)','EUR (€)','GBP (£)'].index(setting('currency','INR (₹)'))); theme=st.selectbox('Appearance',['Light','Dark'],index=['Light','Dark'].index(setting('theme','Light')))
-        logo=st.file_uploader('Company logo (PNG/JPG)',type=['png','jpg','jpeg'])
+        logo=st.file_uploader('Custom sidebar logo (PNG/JPG/WebP)',type=['png','jpg','jpeg','webp'])
         if st.form_submit_button('Save settings',type='primary'):
             set_setting('company_name',company); set_setting('currency',currency); set_setting('theme',theme)
             if logo:
-                ext=Path(logo.name).suffix.lower(); (ROOT / f'company_logo{ext}').write_bytes(logo.getvalue())
-            notify('Workspace settings updated','Your workspace preferences were saved.'); st.success('Settings saved.')
+                try:
+                    with Image.open(logo) as uploaded:
+                        if uploaded.width * uploaded.height > 16000000:
+                            st.error('Choose an image under 16 megapixels.')
+                            st.stop()
+                        uploaded.thumbnail((1024,1024))
+                        uploaded.convert('RGBA').save(company_image, format='PNG')
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    st.error('Could not save the logo. Check the image and try again.')
+                    st.stop()
+            notify('Workspace settings updated','Your workspace preferences were saved.')
+            if logo:
+                st.rerun()
+            st.success('Settings saved.')
+    if company_image.exists() and st.button('Restore Operix logo'):
+        company_image.unlink(missing_ok=True)
+        st.rerun()
     st.subheader('Data management')
     st.caption(f'Database location: {DB_PATH.name}. Your business records are stored in this local SQLite database.')
     if st.button('Export full database backup'):
