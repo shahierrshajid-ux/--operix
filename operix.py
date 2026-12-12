@@ -87,6 +87,39 @@ html,body,[class*="css"]{font-family:Inter,sans-serif}.stApp{background:#f4f6fa;
 [data-testid="stDataFrame"]{border:1px solid #e7ebf1;border-radius:12px}.block-container{padding-top:2rem;padding-bottom:3rem}
 </style>''', unsafe_allow_html=True)
 
+dark = setting('theme', 'Light') == 'Dark'
+palette = ('#091525','#14263c','#f3f7ff','#b7c8df','#344b68') if dark else (
+    '#f4f6fa','#ffffff','#10233f','#50647e','#d4deeb')
+bg, panel, ink, muted, edge = palette
+st.markdown(f'''<style>
+:root {{--canvas:{bg};--panel:{panel};--ink:{ink};--muted:{muted};--edge:{edge};}}
+''' + '''
+.stApp, .stApp [data-testid="stHeader"], .stApp [data-testid="stMain"] {
+ background:var(--canvas)!important;color:var(--ink)!important}
+.stApp .metric, .stApp [data-testid="stForm"], .stApp [data-testid="stExpander"] {
+ background:var(--panel);border-color:var(--edge)}
+.stApp :is(.title,.metric-value,h1,h2,h3,h4,[data-testid="stWidgetLabel"],[data-testid="stMetricValue"]) {color:var(--ink)}
+.stApp :is(.subtitle,.metric-label,.metric-hint,[data-testid="stCaptionContainer"]) {color:var(--muted)}
+.stApp [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {color:#d1def2}
+.stApp :is([data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],
+[data-testid="stFileUploaderDropzone"],[data-baseweb="select"]>div,button[kind="secondary"],button[kind="secondaryFormSubmit"],[data-testid="stChatInput"]>div),
+[data-baseweb="popover"] [role="listbox"] {
+ background:var(--panel)!important;border-color:var(--edge);color:var(--ink)!important}
+.stApp :is(input,textarea,[role="tab"],[data-testid="stHeader"] button) {color:var(--ink)!important}
+.stApp :is(input,textarea)::placeholder {color:var(--muted)}
+[data-baseweb="popover"] [role="option"] {color:var(--ink);background:var(--panel)}
+[data-baseweb="popover"] [role="option"]:is(:hover,[aria-selected="true"]) {background:var(--edge)}
+.stApp [data-testid="stAlertContainer"] {background:var(--panel);color:var(--ink)}
+.stApp [data-testid="stDataFrame"] {border-color:var(--edge)}
+</style>''', unsafe_allow_html=True)
+
+def show_chart(fig):
+    fig.update_layout(template='plotly_dark' if dark else 'plotly_white',
+                      paper_bgcolor=panel, plot_bgcolor=panel, font_color=ink)
+    fig.update_xaxes(gridcolor=edge)
+    fig.update_yaxes(gridcolor=edge)
+    st.plotly_chart(fig, use_container_width=True, theme=None)
+
 # Navigation
 with st.sidebar:
     company_image = ROOT / 'company_logo.png'
@@ -269,24 +302,24 @@ elif page == 'Analytics & Reports':
             if not monthly.empty:
                 fig=px.line(monthly,x='month',y='amount',markers=True,title='Monthly revenue trend',labels={'month':'Month','amount':'Revenue'})
                 fig.update_layout(hovermode='x unified',margin=dict(l=10,r=10,t=55,b=10))
-                st.plotly_chart(fig,use_container_width=True)
+                show_chart(fig)
             else: st.info('Add valid sale dates to see the revenue trend.')
         with c2:
             by_product=completed.groupby('product',as_index=False).amount.sum().sort_values('amount',ascending=False).head(12)
             fig=px.bar(by_product,x='product',y='amount',title='Top products / services by revenue',labels={'product':'Product / service','amount':'Revenue'},text_auto='.2s')
             fig.update_layout(margin=dict(l=10,r=10,t=55,b=10),xaxis_tickangle=-25)
-            st.plotly_chart(fig,use_container_width=True)
+            show_chart(fig)
         c3,c4=st.columns(2)
         with c3:
             status_sales=sales.groupby('status',as_index=False).amount.sum()
             fig=px.pie(status_sales,names='status',values='amount',hole=.55,title='Sales pipeline by value')
             fig.update_layout(margin=dict(l=10,r=10,t=55,b=10))
-            st.plotly_chart(fig,use_container_width=True)
+            show_chart(fig)
         with c4:
             client_rev=completed.groupby('client',as_index=False).amount.sum().sort_values('amount',ascending=False).head(10)
             fig=px.bar(client_rev,x='amount',y='client',orientation='h',title='Top clients by revenue',labels={'amount':'Revenue','client':'Client'})
             fig.update_layout(yaxis={'categoryorder':'total ascending'},margin=dict(l=10,r=10,t=55,b=10))
-            st.plotly_chart(fig,use_container_width=True)
+            show_chart(fig)
     else:
         st.info('Record completed sales to populate revenue charts.')
 
@@ -297,7 +330,7 @@ elif page == 'Analytics & Reports':
             task_status=tasks.status.value_counts().rename_axis('status').reset_index(name='count')
             fig=px.pie(task_status,names='status',values='count',hole=.5,title='Task status distribution')
             fig.update_layout(margin=dict(l=10,r=10,t=55,b=10))
-            st.plotly_chart(fig,use_container_width=True)
+            show_chart(fig)
         else: st.info('Create tasks to see delivery analytics.')
     with b:
         if not tasks.empty:
@@ -306,7 +339,7 @@ elif page == 'Analytics & Reports':
                 team['completion_rate']=(team.completed/team.assigned*100).round(1)
                 fig=px.bar(team.sort_values('completion_rate'),x='completion_rate',y='assigned_to',orientation='h',title='Team task completion rate',labels={'completion_rate':'Completion rate (%)','assigned_to':'Team member'},text='completion_rate')
                 fig.update_layout(xaxis_range=[0,100],margin=dict(l=10,r=10,t=55,b=10))
-                st.plotly_chart(fig,use_container_width=True)
+                show_chart(fig)
             else: st.info('Assign tasks to team members to see productivity.')
         else: st.info('Create tasks to see team productivity.')
 
@@ -316,13 +349,13 @@ elif page == 'Analytics & Reports':
             status_clients=clients.status.value_counts().rename_axis('status').reset_index(name='count')
             fig=px.pie(status_clients,names='status',values='count',hole=.5,title='Client portfolio')
             fig.update_layout(margin=dict(l=10,r=10,t=55,b=10))
-            st.plotly_chart(fig,use_container_width=True)
+            show_chart(fig)
     with c6:
         if not clients.empty and 'priority' in clients:
             pr=clients.priority.value_counts().rename_axis('priority').reset_index(name='count')
             fig=px.bar(pr,x='priority',y='count',title='Clients by priority',labels={'priority':'Priority','count':'Clients'},text='count')
             fig.update_layout(margin=dict(l=10,r=10,t=55,b=10))
-            st.plotly_chart(fig,use_container_width=True)
+            show_chart(fig)
 
     st.subheader('Underlying records')
     with st.expander('View sales data'):
@@ -472,6 +505,8 @@ elif page == 'Notifications':
 
 elif page == 'Settings':
     heading('Workspace settings','Configure your company workspace and preferences.')
+    if st.session_state.pop('appearance_saved', False):
+        st.success('Settings saved.')
     with st.form('settings'):
         company=st.text_input('Company name',setting('company_name','My Company')); currency=st.selectbox('Currency',['INR (₹)','USD ($)','EUR (€)','GBP (£)'],index=['INR (₹)','USD ($)','EUR (€)','GBP (£)'].index(setting('currency','INR (₹)'))); theme=st.selectbox('Appearance',['Light','Dark'],index=['Light','Dark'].index(setting('theme','Light')))
         logo=st.file_uploader('Custom sidebar logo (PNG/JPG/WebP)',type=['png','jpg','jpeg','webp'])
@@ -489,9 +524,8 @@ elif page == 'Settings':
                     st.error('Could not save the logo. Check the image and try again.')
                     st.stop()
             notify('Workspace settings updated','Your workspace preferences were saved.')
-            if logo:
-                st.rerun()
-            st.success('Settings saved.')
+            st.session_state['appearance_saved'] = True
+            st.rerun()
     if company_image.exists() and st.button('Restore Operix logo'):
         company_image.unlink(missing_ok=True)
         st.rerun()
