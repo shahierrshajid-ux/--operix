@@ -30,48 +30,167 @@ if brand_path.is_file():
 
 st.set_page_config(page_title="OPERIX | Business OS", page_icon=tab_icon, layout="wide", initial_sidebar_state="expanded")
 
+import re
+import time
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+
 def sign_out():
     if st.button("Log out", use_container_width=True):
         st.session_state.clear()
-        st.logout()
-        st.stop()
+        st.rerun()
+
+
+def auth_request(url, key, action, body):
+    request = Request(
+        url + "/auth/v1/" + action,
+        data=json.dumps(body).encode(),
+        headers={
+            "apikey": key,
+            "Content-Type": "application/json"
+        }
+    )
+    try:
+        with urlopen(request, timeout=12) as response:
+            result = json.load(response)
+            return result if isinstance(result, dict) else None
+    except HTTPError as exc:
+        if exc.code == 429:
+            st.warning("Too many requests. Try again later.")
+            st.stop()
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def verified(data, email):
+    user = (data or {}).get("user")
+    return (
+        isinstance(user, dict)
+        and bool(data.get("access_token"))
+        and bool(user.get("email_confirmed_at"))
+        and str(user.get("email", "")).strip().lower() == email
+    )
 
 
 def require_login():
-    from time import time
     try:
-        auth = st.secrets["auth"]
+        cfg = st.secrets["supabase"]
+        url = cfg["url"].strip().rstrip("/")
+        key = cfg["publishable_key"].strip()
         addresses = st.secrets["access"]["allowed_emails"]
-        if not isinstance(addresses, list):
+
+        if not (
+            re.fullmatch(r"https://[a-z0-9-]+\.supabase\.co", url)
+            and key.startswith("sb_publishable_")
+            and isinstance(addresses, list)
+        ):
             raise ValueError
-        allowed = {a.strip().casefold() for a in addresses if isinstance(a, str) and "@" in a}
-        if not allowed or not all(auth.get(k) for k in ("client_id", "client_secret", "cookie_secret", "redirect_uri")):
+
+        allowed = {
+            e.strip().lower()
+            for e in addresses
+            if isinstance(e, str) and "@" in e
+        }
+
+        if len(allowed) != 1 or "you@example.com" in allowed:
             raise ValueError
-        if auth.get("server_metadata_url") != "https://accounts.google.com/.well-known/openid-configuration":
-            raise ValueError
-    except (FileNotFoundError, KeyError, ValueError, TypeError, AttributeError):
-        st.title("OPERIX")
-        st.warning("Sign-in needs setup. Ask the workspace owner to check Streamlit Secrets.")
+
+    except (KeyError, AttributeError, ValueError,
+            FileNotFoundError, TypeError):
+        st.error("Check Supabase and access settings in Secrets.")
         st.stop()
 
-    if not st.user.is_logged_in:
-        with st.columns([1, 2, 1])[1], st.container(border=True):
-            if brand_path.is_file():
-                st.image(str(brand_path), width=90)
-            st.title("Welcome to OPERIX")
-            st.write("Use your approved Google account to open the workspace.")
-            if st.button("Sign in with Google", type="primary", use_container_width=True):
-                st.login()
-        st.stop()
+    state = st.session_state
+    now = time.time()
+    session = state.get("_operix_session")
 
-    email = str(st.user.get("email", "")).strip().casefold()
-    expiry = st.user.get("exp", 0)
-    if (st.user.get("email_verified") is not True or email not in allowed
-            or not isinstance(expiry, (int, float)) or expiry <= time()):
-        st.error("Access denied or session expired. Log out and sign in with an approved account.")
-        sign_out()
-        st.stop()
-    return email
+    if session:
+        email, project, expiry = session
+        if email in allowed and project == url and now < expiry:
+            return email
+        state.clear()
+        st.rerun()
+
+    with st.columns([1, 2, 1])[1], st.container(border=True):
+        if brand_path.is_file():
+            st.image(str(brand_path), width=88)
+
+        st.title("Welcome to OPERIX")
+        st.caption("Sign in to your workspace")
+
+        email = state.get("_pending_email")
+
+        if not email:
+            with st.form("request_code"):
+                address = st.text_input(
+                    "Email address", max_chars=254
+                ).strip().lower()
+                send = st.form_submit_button(
+                    "Send code", type="primary"
+                )
+
+            if send:
+                if address not in allowed:
+                    st.error("Use an approved workspace email.")
+                elif now < state.get("_next_send", 0):
+                    st.warning("Wait one minute between requests.")
+                else:
+                    state["_next_send"] = now + 60
+                    result = auth_request(
+                        url, key, "otp",
+                        {"email": address, "create_user": True}
+                    )
+                    if result is None:
+                        st.error("Could not send code. Check email settings.")
+                    else:
+                        state["_pending_email"] = address
+                        state["_tries"] = 0
+                        st.rerun()
+
+        else:
+            st.write("Check your inbox for the Operix code.")
+
+            with st.form("check_code", clear_on_submit=True):
+                code = st.text_input(
+                    "Email code", type="password", max_chars=10
+                ).strip()
+                check = st.form_submit_button(
+                    "Verify and sign in", type="primary"
+                )
+
+            if check:
+                if not re.fullmatch("[0-9]{6,10}", code):
+                    st.error("Enter the digits from the email.")
+                elif email in allowed:
+                    state["_tries"] += 1
+                    data = auth_request(
+                        url, key, "verify",
+                        {
+                            "email": email,
+                            "token": code,
+                            "type": "email"
+                        }
+                    )
+
+                    if verified(data, email):
+                        state.clear()
+                        state["_operix_session"] = (
+                            email, url, time.time() + 3600
+                        )
+                        st.rerun()
+
+                    if state["_tries"] >= 5:
+                        state.pop("_pending_email", None)
+                        st.rerun()
+                    st.error("Verification failed. Check your code.")
+
+            if st.button("Change email or request a new code"):
+                state.pop("_pending_email", None)
+                st.rerun()
+
+    st.stop()
 
 
 account_email = require_login()
